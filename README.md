@@ -1,6 +1,6 @@
 # Floor Plan
 
-A Flutter app for **iPad, Android tablets and the web** that measures rooms
+A Flutter app for **iPhone, iPad, Android and the web** that measures rooms
 with a Bluetooth laser and produces a finished, colour-coded floor plan of the
 whole house, ready to export as a PDF.
 
@@ -20,7 +20,7 @@ whole house, ready to export as a PDF.
   Drag them along the wall on the plan (snaps to 1 cm) or fill sizes from the laser.
 - **Totals.** Floor area, perimeter, net wall area (minus doors and windows) per
   room, and total floor area across rooms. Metres or feet and inches.
-- **LiDAR scan (optional).** On iPads and iPhones with a LiDAR sensor, scan a
+- **LiDAR scan (optional).** On iPhone Pro and iPad Pro models with a LiDAR sensor, scan a
   room with Apple RoomPlan. Walls, doors, windows and openings come into the
   same editable plan, so you can check or correct them with the DISTO.
 - **Finished house plan.** Arrange rooms on one plan (they snap together one
@@ -30,7 +30,7 @@ whole house, ready to export as a PDF.
   window breaks, door swings, sliding-door arrows, fixtures (bath, shower,
   toilet, basin, sink, cooktop, benches, fridge, trough, AC, cars), scale bar,
   disclaimer, north arrow and the address as the title.
-- **PDF export** of the finished plan (A4 landscape, 300 dpi).
+- **PDF and JPEG export** of the finished plan (A4 landscape, 300 dpi).
 - **Web.** The same app runs in a browser. Chrome and Edge connect to the
   laser through Web Bluetooth (browser device chooser); Safari and Firefox
   can't use Bluetooth, so measurements are typed in there. LiDAR is iOS only.

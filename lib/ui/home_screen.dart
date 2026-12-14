@@ -177,15 +177,26 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _export() async {
+  Future<void> _export(String format, Rect? origin) async {
     setState(() => _exporting = true);
+    final style = Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
     try {
-      await sharePlanPdf(
-        store.rooms,
-        title: store.address,
-        northAngle: store.northAngle,
-        textStyle: Theme.of(context).textTheme.bodyMedium ?? const TextStyle(),
-      );
+      if (format == 'jpeg') {
+        await sharePlanJpeg(
+          store.rooms,
+          title: store.address,
+          northAngle: store.northAngle,
+          textStyle: style,
+          origin: origin,
+        );
+      } else {
+        await sharePlanPdf(
+          store.rooms,
+          title: store.address,
+          northAngle: store.northAngle,
+          textStyle: style,
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export failed: $e')));
@@ -252,16 +263,36 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: const Icon(Icons.edit_note),
                 onPressed: _details,
               ),
-              IconButton(
-                tooltip: 'Export PDF',
-                icon: _exporting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.picture_as_pdf_outlined),
-                onPressed: _exporting || store.rooms.isEmpty ? null : _export,
+              Builder(
+                builder: (btnContext) => PopupMenuButton<String>(
+                  tooltip: 'Export plan',
+                  enabled: !_exporting && store.rooms.isNotEmpty,
+                  icon: _exporting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.ios_share),
+                  onSelected: (f) {
+                    final box = btnContext.findRenderObject() as RenderBox?;
+                    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+                    _export(f, origin);
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'pdf',
+                      child: ListTile(
+                        leading: Icon(Icons.picture_as_pdf_outlined),
+                        title: Text('PDF'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'jpeg',
+                      child: ListTile(leading: Icon(Icons.image_outlined), title: Text('JPEG')),
+                    ),
+                  ],
+                ),
               ),
               PopupMenuButton<Units>(
                 tooltip: 'Units',

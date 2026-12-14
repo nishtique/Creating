@@ -89,6 +89,19 @@ void main() {
     );
     expect(png, isNotNull);
     expect(png!.sublist(1, 4), [0x50, 0x4E, 0x47]); // "PNG"
+
+    final Uint8List? jpg = await tester.runAsync(
+      () => renderPlanJpeg(rooms, title: '1 Test St', northAngle: 0, size: const Size(800, 566)),
+    );
+    expect(jpg!.sublist(0, 3), [0xFF, 0xD8, 0xFF]); // JPEG marker
+  });
+
+  test('export file names come from the address', () {
+    expect(
+      fileBaseName('15A Clubpoint Drive, Chirnside Park'),
+      '15A-Clubpoint-Drive-Chirnside-Park',
+    );
+    expect(fileBaseName(''), 'floor-plan');
   });
 
   testWidgets('house screen shows rooms and their sizes', (tester) async {
