@@ -1,8 +1,8 @@
 # Floor Plan
 
-A Flutter app for **iPad and Android tablets** that measures rooms with a
-Bluetooth laser and draws a floor plan with every measurement on the walls,
-including doors, windows and openings.
+A Flutter app for **iPad, Android tablets and the web** that measures rooms
+with a Bluetooth laser and produces a finished, colour-coded floor plan of the
+whole house, ready to export as a PDF.
 
 ## What it does
 
@@ -23,7 +23,18 @@ including doors, windows and openings.
 - **LiDAR scan (optional).** On iPads and iPhones with a LiDAR sensor, scan a
   room with Apple RoomPlan. Walls, doors, windows and openings come into the
   same editable plan, so you can check or correct them with the DISTO.
-- Everything is saved on the device.
+- **Finished house plan.** Arrange rooms on one plan (they snap together one
+  wall apart, or in line), rotate them and pick a room type. The plan is drawn
+  in real-estate style: colour-coded rooms (bedrooms yellow, wet areas blue,
+  garage grey, deck brown, robes tan), room NAME with "W x L m", thick walls,
+  window breaks, door swings, sliding-door arrows, fixtures (bath, shower,
+  toilet, basin, sink, cooktop, benches, fridge, trough, AC, cars), scale bar,
+  disclaimer, north arrow and the address as the title.
+- **PDF export** of the finished plan (A4 landscape, 300 dpi).
+- **Web.** The same app runs in a browser. Chrome and Edge connect to the
+  laser through Web Bluetooth (browser device chooser); Safari and Firefox
+  can't use Bluetooth, so measurements are typed in there. LiDAR is iOS only.
+- Everything is saved on the device (or in the browser).
 
 ## Bluetooth protocols
 
@@ -50,7 +61,11 @@ laser's menu before searching.
 flutter pub get
 flutter test
 flutter run            # with a tablet connected
+flutter run -d chrome  # in the browser
+flutter build web      # static site in build/web
 ```
+
+Web Bluetooth needs HTTPS (or localhost).
 
 iOS needs Xcode, iOS 16 or later (for RoomPlan), and a signing team set in
 `ios/Runner.xcworkspace`. Android needs Android 6 or later with Bluetooth LE.
