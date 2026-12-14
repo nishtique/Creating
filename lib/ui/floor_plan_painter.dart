@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/room.dart';
 import '../models/units.dart';
+import 'fixture_painter.dart';
 
 /// Maps room coordinates (metres) to screen pixels and back, and answers
 /// "what did the user touch?" questions for the plan.
@@ -97,6 +98,21 @@ class PlanLayout {
     return null;
   }
 
+  /// Index of the fixture under [px], if any.
+  int? fixtureAt(Offset px, {double tolerance = 8}) {
+    final p = toRoom(px);
+    final tol = tolerance / scale;
+    for (var k = room.fixtures.length - 1; k >= 0; k--) {
+      final f = room.fixtures[k];
+      final r = -f.rotation * math.pi / 180;
+      final v = p - f.position;
+      final lx = v.dx * math.cos(r) - v.dy * math.sin(r);
+      final ly = v.dx * math.sin(r) + v.dy * math.cos(r);
+      if (lx.abs() <= f.width / 2 + tol && ly.abs() <= f.depth / 2 + tol) return k;
+    }
+    return null;
+  }
+
   int? wallAt(Offset px, {double tolerance = 24}) {
     final c = screenCorners;
     int? best;
@@ -119,6 +135,7 @@ class FloorPlanPainter extends CustomPainter {
     required this.units,
     this.selectedWall,
     this.selectedOpening,
+    this.selectedFixture,
     required this.colors,
     this.textStyle = const TextStyle(),
   });
@@ -127,6 +144,7 @@ class FloorPlanPainter extends CustomPainter {
   final Units units;
   final int? selectedWall;
   final (int, int)? selectedOpening;
+  final int? selectedFixture;
   final ColorScheme colors;
 
   /// Base style (font family) for labels, usually from the theme.
@@ -222,6 +240,15 @@ class FloorPlanPainter extends CustomPainter {
       // Wall number, small, inside.
       _text(canvas, '${i + 1}', a + (b - a) * 0.12 + n * 14, color: colors.outline, size: 11);
     }
+
+    // Fixtures, drawn in metres.
+    canvas.save();
+    canvas.translate(layout.origin.dx, layout.origin.dy);
+    canvas.scale(layout.scale);
+    for (var k = 0; k < room.fixtures.length; k++) {
+      paintFixture(canvas, room.fixtures[k], 1 / layout.scale, selected: k == selectedFixture);
+    }
+    canvas.restore();
 
     // Corners.
     for (final p in c.take(room.walls.length)) {

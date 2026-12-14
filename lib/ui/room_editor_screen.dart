@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/project_store.dart';
 import '../laser/laser_service.dart';
+import '../models/fixture.dart';
 import '../models/room.dart';
 import '../models/units.dart';
 import 'floor_plan_painter.dart';
@@ -28,6 +29,9 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
   StreamSubscription<double>? _readings;
   int? _selectedWall;
   (int, int)? _selectedOpening;
+  int? _selectedFixture;
+  int? _draggingFixture;
+  Offset _fixtureGrab = Offset.zero;
   (int, int)? _dragging;
   double _dragGrab = 0;
 
@@ -174,12 +178,25 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
       _editOpening(hit.$1, hit.$2);
       return;
     }
+    final f = l.fixtureAt(p);
+    if (f != null) {
+      _editFixture(f);
+      return;
+    }
     setState(() => _selectedWall = l.wallAt(p));
   }
 
   void _onPanStart(Offset p) {
     final hit = _layout?.openingAt(p);
-    if (hit == null) return;
+    if (hit == null) {
+      final f = _layout?.fixtureAt(p);
+      if (f != null) {
+        _draggingFixture = f;
+        _fixtureGrab = _layout!.toRoom(p) - room.fixtures[f].position;
+        setState(() => _selectedFixture = f);
+      }
+      return;
+    }
     final o = room.walls[hit.$1].openings[hit.$2];
     _dragging = hit;
     _dragGrab = _layout!.along(hit.$1, p) - o.offset;
@@ -190,6 +207,17 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
   }
 
   void _onPanUpdate(Offset p) {
+    final fi = _draggingFixture;
+    if (fi != null && _layout != null) {
+      final pos = _layout!.toRoom(p) - _fixtureGrab;
+      // Snap to 1 cm.
+      room.fixtures[fi].position = Offset(
+        (pos.dx * 100).roundToDouble() / 100,
+        (pos.dy * 100).roundToDouble() / 100,
+      );
+      setState(() {});
+      return;
+    }
     final d = _dragging;
     final l = _layout;
     if (d == null || l == null) return;
@@ -202,11 +230,102 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
   }
 
   void _onPanEnd() {
-    if (_dragging != null) widget.store.changed();
+    if (_dragging != null || _draggingFixture != null) widget.store.changed();
     setState(() {
       _dragging = null;
+      _draggingFixture = null;
       _selectedOpening = null;
+      _selectedFixture = null;
     });
+  }
+
+  void _addFixture(FixtureType t) {
+    final c = room.walls.length >= 3 ? room.centre : const Offset(1, 1);
+    room.fixtures.add(Fixture(type: t, position: c));
+    _changed();
+    _editFixture(room.fixtures.length - 1);
+  }
+
+  Future<void> _editFixture(int k) async {
+    setState(() => _selectedFixture = k);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      barrierColor: Colors.black12,
+      builder: (_) => LaserTargetScope(
+        target: _target,
+        child: StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final f = room.fixtures[k];
+            void set(void Function() fn) {
+              setLocal(fn);
+              _changed();
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Text(f.type.label, style: Theme.of(ctx).textTheme.titleMedium),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Rotate 90°',
+                        icon: const Icon(Icons.rotate_90_degrees_cw_outlined),
+                        onPressed: () => set(() => f.rotation = (f.rotation + 90) % 360),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          room.fixtures.removeAt(k);
+                          _changed();
+                          Navigator.pop(ctx);
+                        },
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Remove'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      SizedBox(
+                        width: 200,
+                        child: MeasureField(
+                          label: 'Width',
+                          metres: f.width,
+                          units: units,
+                          onChanged: (v) => set(() => f.width = v),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 200,
+                        child: MeasureField(
+                          label: 'Depth',
+                          metres: f.depth,
+                          units: units,
+                          onChanged: (v) => set(() => f.depth = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Drag it on the plan to move it.', style: Theme.of(ctx).textTheme.bodySmall),
+                  const SizedBox(height: 8),
+                  FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    if (mounted) setState(() => _selectedFixture = null);
   }
 
   @override
@@ -265,6 +384,7 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
                 units: units,
                 selectedWall: _selectedWall,
                 selectedOpening: _selectedOpening,
+                selectedFixture: _selectedFixture,
                 colors: Theme.of(context).colorScheme,
                 textStyle: Theme.of(context).textTheme.bodyMedium ?? const TextStyle(),
               ),
@@ -293,6 +413,32 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
               ],
             ),
           ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<RoomType>(
+          initialValue: room.type,
+          decoration: const InputDecoration(
+            labelText: 'Room type (colour on the plan)',
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            for (final t in RoomType.values)
+              DropdownMenuItem(
+                value: t,
+                child: Row(
+                  children: [
+                    Icon(Icons.circle, color: t.fill),
+                    const SizedBox(width: 8),
+                    Text(t.label),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: (t) {
+            if (t == null) return;
+            room.type = t;
+            _changed();
+          },
+        ),
         const SizedBox(height: 12),
         MeasureField(
           key: ValueKey('ceiling-$_generation'),
@@ -325,6 +471,31 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
           onPressed: _addWall,
           icon: const Icon(Icons.add),
           label: const Text('Add wall'),
+        ),
+        const SizedBox(height: 20),
+        Text('Fixtures', style: t.titleMedium),
+        Text(
+          'Shown on the finished plan. Tap one to resize or rotate; drag it on the plan.',
+          style: t.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (var k = 0; k < room.fixtures.length; k++)
+              InputChip(
+                label: Text(room.fixtures[k].type.label),
+                selected: _selectedFixture == k,
+                onPressed: () => _editFixture(k),
+              ),
+            for (final ft in FixtureType.values)
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 16),
+                label: Text(ft.label),
+                onPressed: () => _addFixture(ft),
+              ),
+          ],
         ),
       ],
     );

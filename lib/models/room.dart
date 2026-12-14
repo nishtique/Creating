@@ -1,5 +1,53 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
+import 'dart:ui' show Color, Offset, Size;
+
+import 'fixture.dart';
+
+/// What a room is used for; sets its colour on the finished plan.
+enum RoomType { living, bedroom, wet, storage, garage, outdoor, hall }
+
+extension RoomTypeInfo on RoomType {
+  String get label => switch (this) {
+    RoomType.living => 'Living / kitchen',
+    RoomType.bedroom => 'Bedroom',
+    RoomType.wet => 'Bathroom / laundry',
+    RoomType.storage => 'Robe / storage',
+    RoomType.garage => 'Garage',
+    RoomType.outdoor => 'Deck / outdoor',
+    RoomType.hall => 'Entry / hall',
+  };
+
+  Color get fill => switch (this) {
+    RoomType.living => const Color(0xFFFDF1C9),
+    RoomType.bedroom => const Color(0xFFFBE896),
+    RoomType.wet => const Color(0xFF8FE3F7),
+    RoomType.storage => const Color(0xFFE6D8CC),
+    RoomType.garage => const Color(0xFFD9D9D9),
+    RoomType.outdoor => const Color(0xFFA64500),
+    RoomType.hall => const Color(0xFFFDF1C9),
+  };
+
+  /// Decks have no walls; they're drawn as a plain coloured shape.
+  bool get hasWalls => this != RoomType.outdoor;
+
+  /// Robes, linen cupboards and decks just show their name.
+  bool get showsSize => this != RoomType.storage && this != RoomType.outdoor;
+
+  /// Best guess from a room name, so "Bed 2" turns yellow on its own.
+  static RoomType guess(String name) {
+    final n = name.toLowerCase();
+    bool has(List<String> words) => words.any(n.contains);
+    if (has(['bed', 'master'])) return RoomType.bedroom;
+    if (has(['bath', 'ensuite', 'laundry', "l'dry", 'wc', 'toilet', 'powder', 'shower'])) {
+      return RoomType.wet;
+    }
+    if (has(['robe', 'w.i.r', 'wir', 'linen', 'store', 'pantry'])) return RoomType.storage;
+    if (has(['garage', 'carport'])) return RoomType.garage;
+    if (has(['deck', 'patio', 'porch', 'balcony', 'alfresco', 'verandah'])) return RoomType.outdoor;
+    if (has(['entry', 'hall', 'foyer'])) return RoomType.hall;
+    return RoomType.living;
+  }
+}
 
 /// Kinds of openings that can be placed in a wall.
 enum OpeningType { door, window, opening, slidingDoor, garageDoor }
@@ -119,11 +167,81 @@ class Wall {
 
 /// A room traced as a chain of walls.
 class Room {
-  Room({required this.name, this.ceilingHeight = 2.4, List<Wall>? walls}) : walls = walls ?? [];
+  Room({
+    required this.name,
+    this.ceilingHeight = 2.4,
+    List<Wall>? walls,
+    RoomType? type,
+    this.x = 0,
+    this.y = 0,
+    this.rotation = 0,
+    List<Fixture>? fixtures,
+  }) : walls = walls ?? [],
+       fixtures = fixtures ?? [],
+       type = type ?? RoomTypeInfo.guess(name);
 
   String name;
   double ceilingHeight;
   final List<Wall> walls;
+  RoomType type;
+  final List<Fixture> fixtures;
+
+  /// Where the room sits on the whole-house plan (metres) and how it is
+  /// turned (degrees clockwise). Only the house plan uses these.
+  double x;
+  double y;
+  double rotation;
+
+  /// Moves a point from room coordinates to house-plan coordinates.
+  Offset place(Offset p) {
+    final r = rotation * math.pi / 180;
+    final c = math.cos(r), s = math.sin(r);
+    return Offset(p.dx * c - p.dy * s + x, p.dx * s + p.dy * c + y);
+  }
+
+  /// Inverse of [place].
+  Offset unplace(Offset p) {
+    final r = -rotation * math.pi / 180;
+    final c = math.cos(r), s = math.sin(r);
+    final q = p - Offset(x, y);
+    return Offset(q.dx * c - q.dy * s, q.dx * s + q.dy * c);
+  }
+
+  /// [corners] on the house plan.
+  List<Offset> get placedCorners => corners.map(place).toList();
+
+  /// Closed outline in room coordinates (drops the repeated end point).
+  List<Offset> get outline {
+    final c = corners;
+    return isClosed ? c.sublist(0, c.length - 1) : c;
+  }
+
+  /// Width x length of the room as drawn on the house plan, for the
+  /// "3.2 x 3.3m" label.
+  Size get boundingSize {
+    final pts = placedCorners;
+    if (pts.length < 2) return Size.zero;
+    var minX = pts.first.dx, maxX = minX, minY = pts.first.dy, maxY = minY;
+    for (final p in pts) {
+      minX = math.min(minX, p.dx);
+      maxX = math.max(maxX, p.dx);
+      minY = math.min(minY, p.dy);
+      maxY = math.max(maxY, p.dy);
+    }
+    return Size(maxX - minX, maxY - minY);
+  }
+
+  /// Centre of the room in room coordinates (average of the corners).
+  Offset get centre {
+    final pts = outline;
+    if (pts.isEmpty) return Offset.zero;
+    var sx = 0.0, sy = 0.0;
+    for (final p in pts) {
+      sx += p.dx;
+      sy += p.dy;
+    }
+    return Offset(sx / pts.length, sy / pts.length);
+  }
 
   /// Corner positions in metres, starting at the origin with the first wall
   /// running along +x. Screen convention: y grows downward, so a positive
@@ -203,12 +321,25 @@ class Room {
   Map<String, dynamic> toJson() => {
     'name': name,
     'ceiling': ceilingHeight,
+    'type': type.name,
+    'x': x,
+    'y': y,
+    'rotation': rotation,
+    'fixtures': fixtures.map((f) => f.toJson()).toList(),
     'walls': walls.map((w) => w.toJson()).toList(),
   };
 
   factory Room.fromJson(Map<String, dynamic> j) => Room(
     name: j['name'] as String,
     ceilingHeight: (j['ceiling'] as num? ?? 2.4).toDouble(),
+    type: j['type'] == null ? null : RoomType.values.byName(j['type'] as String),
+    x: (j['x'] as num? ?? 0).toDouble(),
+    y: (j['y'] as num? ?? 0).toDouble(),
+    rotation: (j['rotation'] as num? ?? 0).toDouble(),
+    fixtures: [
+      for (final f in (j['fixtures'] as List? ?? const []))
+        Fixture.fromJson(Map<String, dynamic>.from(f as Map)),
+    ],
     walls: [
       for (final w in (j['walls'] as List? ?? const []))
         Wall.fromJson(Map<String, dynamic>.from(w as Map)),

@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'laser_protocol.dart';
+import 'web_laser.dart';
 
 enum LaserStatus { idle, scanning, connecting, connected, error }
 
@@ -43,7 +43,8 @@ class LaserService extends ChangeNotifier {
   final List<StreamSubscription<List<int>>> _subs = [];
 
   Future<bool> _ensurePermissions() async {
-    if (!Platform.isAndroid) return true; // iOS asks on first use.
+    // iOS asks on first use; browsers ask in their device chooser.
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
     final res = await [
       Permission.bluetoothScan,
       Permission.bluetoothConnect,
@@ -54,7 +55,56 @@ class LaserService extends ChangeNotifier {
     return scanOk;
   }
 
+  /// In a browser there's no background scan: the browser shows its own
+  /// device chooser, which must be opened from a button press.
+  bool get usesBrowserChooser => kIsWeb;
+
+  /// False in browsers without Web Bluetooth (Safari, Firefox).
+  bool get bluetoothAvailable => !kIsWeb || webBluetoothAvailable;
+
+  WebLaserConnection? _web;
+
+  Future<void> connectInBrowser() async {
+    if (!webBluetoothAvailable) {
+      _set(
+        LaserStatus.error,
+        'This browser can\'t use Bluetooth. Use Chrome or Edge, or type measurements in.',
+      );
+      return;
+    }
+    _set(LaserStatus.connecting, 'Pick your laser in the browser window…');
+    try {
+      final conn = await connectWebLaser(
+        onData: (c, data) {
+          final m = _web?.protocol.decode(c, data);
+          if (m != null) {
+            lastReading = m;
+            _readings.add(m);
+            notifyListeners();
+          }
+        },
+        onDisconnected: () {
+          _web = null;
+          device = null;
+          _set(LaserStatus.idle, 'Laser disconnected.');
+        },
+      );
+      _web = conn;
+      device = FoundLaser('web', conn.name, conn.protocol, 0);
+      _set(LaserStatus.connected, 'Connected to ${conn.name}');
+    } catch (e) {
+      final msg = '$e';
+      // Closing the chooser isn't an error worth shouting about.
+      if (msg.contains('NotFoundError') || msg.contains('cancelled')) {
+        _set(LaserStatus.idle, null);
+      } else {
+        _set(LaserStatus.error, 'Could not connect: $msg');
+      }
+    }
+  }
+
   Future<void> startScan() async {
+    if (usesBrowserChooser) return;
     await stopScan();
     found.clear();
     if (!await _ensurePermissions()) {
@@ -156,6 +206,8 @@ class LaserService extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
+    _web?.disconnect();
+    _web = null;
     _cancelSubs();
     await _conn?.cancel(); // cancelling the connection stream disconnects
     _conn = null;

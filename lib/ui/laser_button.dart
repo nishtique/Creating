@@ -46,7 +46,9 @@ class _LaserSheetState extends State<LaserSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.laser.status != LaserStatus.connected) widget.laser.startScan();
+    if (widget.laser.status != LaserStatus.connected && !widget.laser.usesBrowserChooser) {
+      widget.laser.startScan();
+    }
   }
 
   @override
@@ -93,6 +95,21 @@ class _LaserSheetState extends State<LaserSheet> {
                       : 'Last reading ${widget.units.length(l.lastReading!)}',
                 ),
                 trailing: TextButton(onPressed: l.disconnect, child: const Text('Disconnect')),
+              ),
+            ] else if (l.usesBrowserChooser) ...[
+              if (l.status == LaserStatus.connecting) const LinearProgressIndicator(),
+              if (!l.bluetoothAvailable)
+                const Text(
+                  'This browser can\'t use Bluetooth. Open the app in Chrome or Edge to connect '
+                  'your laser, or type measurements in.',
+                ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: l.bluetoothAvailable && l.status != LaserStatus.connecting
+                    ? l.connectInBrowser
+                    : null,
+                icon: const Icon(Icons.bluetooth_searching),
+                label: const Text('Choose laser'),
               ),
             ] else ...[
               if (l.status == LaserStatus.scanning || l.status == LaserStatus.connecting)

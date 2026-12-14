@@ -1,6 +1,6 @@
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/room.dart';
@@ -14,7 +14,7 @@ class LidarScanner {
   static const _channel = MethodChannel('floor_plan/lidar');
 
   Future<bool> isSupported() async {
-    if (!Platform.isIOS) return false;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return false;
     try {
       return await _channel.invokeMethod<bool>('isSupported') ?? false;
     } on PlatformException {

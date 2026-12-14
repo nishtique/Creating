@@ -13,6 +13,12 @@ class ProjectStore extends ChangeNotifier {
   final List<Room> rooms = [];
   Units units = Units.metric;
 
+  /// Title printed on the finished plan, e.g. the property address.
+  String address = '';
+
+  /// Direction of north on the plan, degrees clockwise from straight up.
+  double northAngle = 0;
+
   double get totalArea => rooms.fold(0.0, (s, r) => s + r.floorArea);
 
   Future<void> load() async {
@@ -22,6 +28,8 @@ class ProjectStore extends ChangeNotifier {
     try {
       final j = jsonDecode(raw) as Map<String, dynamic>;
       units = Units.values.byName(j['units'] as String? ?? 'metric');
+      address = j['address'] as String? ?? '';
+      northAngle = (j['north'] as num? ?? 0).toDouble();
       rooms
         ..clear()
         ..addAll([
@@ -39,11 +47,32 @@ class ProjectStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _key,
-      jsonEncode({'units': units.name, 'rooms': rooms.map((r) => r.toJson()).toList()}),
+      jsonEncode({
+        'units': units.name,
+        'address': address,
+        'north': northAngle,
+        'rooms': rooms.map((r) => r.toJson()).toList(),
+      }),
     );
   }
 
+  /// Adds a room, placing it to the right of the others on the house plan
+  /// (unless it already has a position).
   void addRoom(Room r) {
+    if (rooms.isNotEmpty && r.x == 0 && r.y == 0) {
+      var maxX = double.negativeInfinity;
+      var minY = double.infinity;
+      for (final o in rooms) {
+        for (final p in o.placedCorners) {
+          if (p.dx > maxX) maxX = p.dx;
+          if (p.dy < minY) minY = p.dy;
+        }
+      }
+      if (maxX.isFinite) {
+        r.x = maxX + 1;
+        r.y = minY;
+      }
+    }
     rooms.add(r);
     changed();
   }
