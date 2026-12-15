@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../models/fixture.dart';
 import '../models/room.dart';
 
 /// Optional LiDAR room scan using Apple RoomPlan (iPad Pro / iPhone Pro).
@@ -24,11 +25,25 @@ class LidarScanner {
     }
   }
 
-  /// Opens the scanner. Returns null if the user cancels.
-  Future<Room?> scan({required String name}) async {
-    final raw = await _channel.invokeMethod<Map<Object?, Object?>>('scan');
-    if (raw == null) return null;
-    return roomFromScan(name, _deepCast(raw) as Map<String, dynamic>);
+  /// True when the device can scan several rooms in one go (iOS 17+).
+  Future<bool> supportsWholeHouse() async {
+    if (!await isSupported()) return false;
+    try {
+      return await _channel.invokeMethod<bool>('supportsWholeHouse') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens the scanner. With [wholeHouse] the person walks room to room,
+  /// tapping Next room between rooms, and every room comes back already
+  /// placed on the house plan. Returns an empty list if they cancel.
+  Future<List<Room>> scan({bool wholeHouse = false, int firstNumber = 1}) async {
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>('scan', {
+      'wholeHouse': wholeHouse,
+    });
+    if (raw == null) return const [];
+    return roomsFromScan(_deepCast(raw) as Map<String, dynamic>, firstNumber: firstNumber);
   }
 
   static Object? _deepCast(Object? v) {
@@ -49,6 +64,55 @@ class _Seg {
 
 /// Builds a [Room] from scan data: walls as (x1,z1)-(x2,z2) segments in
 /// metres seen from above, openings as centre points with sizes.
+/// Turns a whole scan (`{"rooms": [...]}`) into rooms, named from what
+/// RoomPlan recognised (bedroom, bathroom, kitchen...) and placed where they
+/// were scanned so the house plan comes out assembled.
+List<Room> roomsFromScan(Map<String, dynamic> data, {int firstNumber = 1}) {
+  final list = data['rooms'] is List ? data['rooms'] as List : [data];
+  var beds = 0;
+  final rooms = <Room>[];
+  for (var i = 0; i < list.length; i++) {
+    final r = Map<String, dynamic>.from(list[i] as Map);
+    final labels = [for (final l in (r['labels'] as List? ?? const [])) l.toString()];
+    var name = scannedRoomName(labels);
+    if (name == 'Bed') name = 'Bed ${++beds}';
+    name ??= 'Room ${firstNumber + i}';
+    rooms.add(roomFromScan(name, r));
+  }
+  return rooms;
+}
+
+/// Room name from RoomPlan section labels, e.g. ["kitchen", "livingRoom"]
+/// gives "Kitchen/Living". Returns "Bed" for bedrooms so they can be numbered.
+String? scannedRoomName(List<String> labels) {
+  final names = <String>[];
+  for (final l in labels) {
+    final n = switch (l) {
+      'bedroom' => 'Bed',
+      'bathroom' => 'Bathroom',
+      'kitchen' => 'Kitchen',
+      'livingRoom' => 'Living',
+      'diningRoom' => 'Dining',
+      _ => null,
+    };
+    if (n != null && !names.contains(n)) names.add(n);
+  }
+  if (names.isEmpty) return null;
+  if (names.contains('Bed')) return 'Bed';
+  return names.join('/');
+}
+
+/// Fixture type for a RoomPlan object category, or null to leave it out.
+FixtureType? fixtureFor(String category, RoomType room) => switch (category) {
+  'bathtub' => FixtureType.bath,
+  'toilet' => FixtureType.toilet,
+  'sink' => room == RoomType.wet ? FixtureType.basin : FixtureType.sink,
+  'stove' || 'oven' => FixtureType.cooktop,
+  'refrigerator' => FixtureType.fridge,
+  'washerDryer' => FixtureType.trough,
+  _ => null,
+};
+
 Room roomFromScan(String name, Map<String, dynamic> data) {
   double d(Object? v) => (v as num).toDouble();
   final segs = [
@@ -119,6 +183,13 @@ Room roomFromScan(String name, Map<String, dynamic> data) {
     room.walls.add(Wall(length: _round(dirs[i].distance), turn: _roundAngle(turn)));
   }
 
+  // Where the room sits on the house plan: its first corner and the
+  // direction of its first wall, so rooms from one scan line up.
+  room.x = _round(corners.first.dx);
+  room.y = _round(corners.first.dy);
+  room.rotation = math.atan2(dirs.first.dy, dirs.first.dx) * 180 / math.pi;
+  Offset toLocal(Offset world) => room.unplace(world);
+
   // 4. Put each door/window on the wall it sits in.
   for (final o in (data['openings'] as List? ?? const [])) {
     final p = Offset(d(o['x']), d(o['z']));
@@ -149,6 +220,23 @@ Room roomFromScan(String name, Map<String, dynamic> data) {
         width: _round(width),
         height: _round(d(o['height'])),
         sillHeight: _round(d(o['sill'] ?? 0)),
+      ),
+    );
+  }
+  // 5. Fixtures RoomPlan recognised (bath, toilet, sink, stove, fridge...).
+  final placedOnce = <FixtureType>{};
+  for (final o in (data['objects'] as List? ?? const [])) {
+    final type = fixtureFor(o['category'] as String, room.type);
+    if (type == null) continue;
+    // An oven under a stove would draw a second cooktop.
+    if (type == FixtureType.cooktop && !placedOnce.add(type)) continue;
+    room.fixtures.add(
+      Fixture(
+        type: type,
+        position: toLocal(Offset(d(o['x']), d(o['z']))),
+        width: _round(d(o['width'])),
+        depth: _round(d(o['depth'])),
+        rotation: ((d(o['yaw']) - room.rotation) % 360 + 360) % 360,
       ),
     );
   }

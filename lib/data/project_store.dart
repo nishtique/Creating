@@ -77,6 +77,36 @@ class ProjectStore extends ChangeNotifier {
     changed();
   }
 
+  /// Adds rooms that already sit in the right places relative to each other
+  /// (a whole-house scan). The group is moved beside any existing rooms.
+  void addRooms(List<Room> group) {
+    if (group.isEmpty) return;
+    if (rooms.isNotEmpty) {
+      var maxX = double.negativeInfinity, minY = double.infinity;
+      for (final o in rooms) {
+        for (final p in o.placedCorners) {
+          if (p.dx > maxX) maxX = p.dx;
+          if (p.dy < minY) minY = p.dy;
+        }
+      }
+      var gMinX = double.infinity, gMinY = double.infinity;
+      for (final r in group) {
+        for (final p in r.placedCorners) {
+          if (p.dx < gMinX) gMinX = p.dx;
+          if (p.dy < gMinY) gMinY = p.dy;
+        }
+      }
+      if (maxX.isFinite && gMinX.isFinite) {
+        for (final r in group) {
+          r.x += maxX + 1 - gMinX;
+          r.y += minY - gMinY;
+        }
+      }
+    }
+    rooms.addAll(group);
+    changed();
+  }
+
   void removeRoom(Room r) {
     rooms.remove(r);
     changed();

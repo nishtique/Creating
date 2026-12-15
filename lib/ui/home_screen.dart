@@ -64,11 +64,42 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _scanRoom() async {
+    final wholeHouseOk = await widget.lidar.supportsWholeHouse();
+    if (!mounted) return;
+    final whole = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.home_work_outlined),
+              title: const Text('Whole house'),
+              subtitle: Text(
+                wholeHouseOk
+                    ? 'Walk room to room. Tap Next room in each doorway, Done at the end.'
+                    : 'Needs iOS 17 or later.',
+              ),
+              enabled: wholeHouseOk,
+              onTap: () => Navigator.pop(ctx, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.crop_square),
+              title: const Text('One room'),
+              onTap: () => Navigator.pop(ctx, false),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (whole == null) return;
     try {
-      final r = await widget.lidar.scan(name: 'Scan ${store.rooms.length + 1}');
-      if (r == null || !mounted) return;
-      store.addRoom(r);
-      _open(r);
+      final rooms = await widget.lidar.scan(wholeHouse: whole, firstNumber: store.rooms.length + 1);
+      if (rooms.isEmpty || !mounted) return;
+      store.addRooms(rooms);
+      setState(() => _selected = null);
+      if (rooms.length == 1) _open(rooms.first);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Scan failed: $e')));
