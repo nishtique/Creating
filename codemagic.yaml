@@ -1,4 +1,4 @@
-# Codemagic CI: builds the iOS app on a Mac to check the Swift (RoomPlan)
+# Codemagic CI. ios-check: builds the iOS app on a Mac to check the Swift (RoomPlan)
 # code compiles. No code signing, so no Apple account is needed.
 workflows:
   ios-check:
@@ -27,3 +27,49 @@ workflows:
         script: flutter build ios --debug --no-codesign
     artifacts:
       - build/ios/iphoneos/*.app
+
+  # Signs the app and uploads it to TestFlight. Run it by hand from the
+  # Codemagic dashboard (Start new build > "TestFlight release").
+  # Needs an App Store Connect API key added in Codemagic under
+  # Team integrations > Developer Portal, named "floor_plan_asc".
+  testflight:
+    name: TestFlight release
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: floor_plan_asc
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.nishtique.floorPlan
+      vars:
+        BUNDLE_ID: com.nishtique.floorPlan
+    scripts:
+      - name: Get packages
+        script: flutter pub get
+      - name: Tests
+        script: flutter test
+      - name: Install CocoaPods
+        script: cd ios && pod install
+      - name: Set up code signing
+        script: xcode-project use-profiles
+      - name: Build signed IPA
+        script: |
+          # Each upload needs a higher build number than the last one.
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$BUNDLE_ID" 2>/dev/null || echo 0)
+          flutter build ipa --release \
+            --build-number=$((LATEST + 1)) \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        # Uncomment and set to your TestFlight group name to send each
+        # build to external testers automatically:
+        # beta_groups:
+        #   - Testers

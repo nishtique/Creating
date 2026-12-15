@@ -1,5 +1,7 @@
 # Floor Plan
 
+> **Want to try it on your iPhone?** See [TESTING.md](TESTING.md).
+
 A Flutter app for **iPhone, iPad, Android and the web** that measures rooms
 with a Bluetooth laser and produces a finished, colour-coded floor plan of the
 whole house, ready to export as a PDF.
