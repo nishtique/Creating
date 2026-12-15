@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import RoomPlan
+import simd
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
